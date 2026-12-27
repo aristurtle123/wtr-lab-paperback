@@ -1,0 +1,1 @@
+{"name":"WTR-LAB","description":"Extension that pulls translated web novels from wtr-lab.com and renders their chapters as readable pages.","version":"1.0.0-alpha.1","icon":"icon.png","language":"en","contentRating":"MATURE","capabilities":[1,16,4,64,32],"badges":[],"developers":[{"name":"aristurtle123","github":"https://github.com/aristurtle123"}],"id":"WTRLab"}
