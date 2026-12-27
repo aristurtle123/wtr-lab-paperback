@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-27T19:22:29.581Z",
+  "buildTime": "2026-12-27T19:32:16.976Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.95",
     "types": "1.0.0-alpha.95"
@@ -12,7 +12,7 @@
     {
       "name": "WTR-LAB",
       "description": "Extension that pulls translated web novels from wtr-lab.com and renders their chapters as readable pages.",
-      "version": "1.0.0-alpha.1",
+      "version": "1.0.0-alpha.2",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "MATURE",
