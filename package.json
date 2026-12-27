@@ -1,0 +1,22 @@
+{
+  "name": "wtr-lab-paperback",
+  "private": true,
+  "description": "Personal Paperback 0.9 extension for WTR-LAB.",
+  "type": "module",
+  "scripts": {
+    "tsc": "tsc",
+    "bundle": "paperback-cli bundle",
+    "serve": "paperback-cli serve",
+    "dev": "paperback-cli serve --watch",
+    "logcat": "paperback-cli logcat"
+  },
+  "devDependencies": {
+    "@paperback/toolchain": "^1.0.0-alpha.95",
+    "@paperback/types": "^1.0.0-alpha.95",
+    "cheerio": "^1.2.0",
+    "typescript": "^7.1.2"
+  },
+  "allowScripts": {
+    "protobufjs@7.6.6": true
+  }
+}
