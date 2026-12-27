@@ -1,9 +1,13 @@
 import {
   AdvancedSearchForm,
   Form,
+  InputRow,
+  LabelRow,
   Section,
   SelectRow,
   ToggleRow,
+  WebViewRow,
+  type Cookie,
   type FormItemElement,
   type FormSectionElement,
   type SearchQuery,
@@ -15,9 +19,11 @@ import {
   type SearchMetadata,
   type TranslationMode,
 } from "./models";
+import { LOGIN_URL, isSignedIn } from "./session";
 
 const STATE_TRANSLATION_MODE = "wtrlab-translation-mode";
 const STATE_FALLBACK_MODE = "wtrlab-fallback-mode";
+const STATE_REQUIRE_SIGN_IN = "wtrlab-require-sign-in";
 const STATE_SHOW_HEADING = "wtrlab-show-heading";
 const STATE_SHOW_NOTICE = "wtrlab-show-notice";
 
@@ -73,8 +79,68 @@ export class WTRLabAdvancedSearchForm extends AdvancedSearchForm {
 }
 
 export class WTRLabSettingsForm extends Form {
+  private accountStatus = "Checking...";
+  private signInLink = "";
+  private userAgent: string | undefined;
+
+  constructor(private readonly saveCookies: (cookies: Cookie[]) => void) {
+    super();
+  }
+
+  override formWillAppear(): void {
+    void this.refreshAccount();
+  }
+
+  private async refreshAccount(): Promise<void> {
+    try {
+      this.userAgent = await Application.getDefaultUserAgent();
+      this.accountStatus = (await isSignedIn()) ? "Signed in" : "Not signed in";
+    } catch {
+      this.accountStatus = "Could not check";
+    }
+    this.reloadForm();
+  }
+
   override getSections(): FormSectionElement<unknown>[] {
     return [
+      Section(
+        {
+          id: "wtrlab-account",
+          header: "Account",
+          footer:
+            "Use Continue with Email; Google blocks sign-in inside apps. When the email arrives, copy its link without opening it, paste it above, then open Sign In again.",
+        },
+        [
+          LabelRow("account-status", { title: "Status", value: this.accountStatus }),
+          InputRow("sign-in-link", {
+            title: "Email Sign-in Link",
+            value: this.signInLink,
+            onValueChange: Application.Selector(
+              this as WTRLabSettingsForm,
+              "handleSignInLinkChange",
+            ),
+          }),
+          WebViewRow("sign-in", {
+            title: this.signInLink ? "Sign In with Pasted Link" : "Sign In",
+            request: {
+              url: this.signInLink || LOGIN_URL,
+              method: "GET",
+              headers: this.userAgent ? { "user-agent": this.userAgent } : undefined,
+            },
+            onComplete: Application.Selector(this as WTRLabSettingsForm, "handleSignInComplete"),
+            onCancel: Application.Selector(this as WTRLabSettingsForm, "handleSignInCancel"),
+          }),
+          ToggleRow("require-sign-in", {
+            title: "Require Sign-in",
+            subtitle: "Hide titles until you are signed in to WTR-LAB",
+            value: getRequireSignInSetting(),
+            onValueChange: Application.Selector(
+              this as WTRLabSettingsForm,
+              "handleRequireSignInChange",
+            ),
+          }),
+        ],
+      ),
       Section(
         {
           id: "wtrlab-translation",
@@ -141,6 +207,28 @@ export class WTRLabSettingsForm extends Form {
     });
   }
 
+  async handleSignInLinkChange(value: string): Promise<void> {
+    const link = value.trim();
+    // Only ever open WTR-LAB's own links in the sign-in window.
+    const next = /^https:\/\/(?:[a-z0-9-]+\.)*wtr-lab\.com\/\S+$/i.test(link) ? link : "";
+    if (next === this.signInLink) return;
+    this.signInLink = next;
+    this.reloadForm();
+  }
+
+  async handleSignInComplete(cookies: Cookie[]): Promise<void> {
+    this.saveCookies(cookies);
+    this.signInLink = "";
+    await this.refreshAccount();
+  }
+
+  async handleSignInCancel(): Promise<void> {}
+
+  async handleRequireSignInChange(value: boolean): Promise<void> {
+    Application.setState(value, STATE_REQUIRE_SIGN_IN);
+    this.reloadForm();
+  }
+
   async handleTranslationModeChange(value: string[]): Promise<void> {
     Application.setState(toTranslationMode(value[0]) ?? "ai", STATE_TRANSLATION_MODE);
     this.reloadForm();
@@ -173,6 +261,10 @@ export function getTranslationModeSetting(): TranslationMode {
 /** Undefined when the user turned the fallback off. */
 export function getFallbackModeSetting(): TranslationMode | undefined {
   return toTranslationMode(Application.getState(STATE_FALLBACK_MODE) ?? "web");
+}
+
+export function getRequireSignInSetting(): boolean {
+  return (Application.getState(STATE_REQUIRE_SIGN_IN) as boolean | undefined) ?? true;
 }
 
 export function getShowHeadingSetting(): boolean {

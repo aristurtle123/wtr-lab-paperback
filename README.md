@@ -22,3 +22,4 @@ https://aristurtle123.github.io/wtr-lab-paperback/0.9/stable
 ## Notes
 
 - **Translation:** choose AI (default), Web+ or Web in the extension settings, plus which one to use if your choice is unavailable. AI may need a WTR-LAB login. Web and Web+ open the site's own reader page in a hidden web view, so they load more slowly.
+- **Sign-in:** titles stay hidden until you sign in to WTR-LAB from the extension settings. Turn off **Require Sign-in** there to browse as a guest (AI is limited to the first 10 chapters of a novel).

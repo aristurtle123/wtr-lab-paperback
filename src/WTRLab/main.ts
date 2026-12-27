@@ -24,6 +24,7 @@ import {
   WTRLabAdvancedSearchForm,
   WTRLabSettingsForm,
   getFallbackModeSetting,
+  getRequireSignInSetting,
   getTranslationModeSetting,
 } from "./forms";
 import {
@@ -54,6 +55,7 @@ import {
   parseNovelEntries,
 } from "./parsers";
 import type WTRLabConfig from "./pbconfig";
+import { isSignedIn, requireSignIn, resetSession, signInError } from "./session";
 import { extractRawId, getChapterUrl, getModeTitle, isCloudflareError, isRecord } from "./utils";
 import { renderChapterInWebView } from "./webView";
 
@@ -82,12 +84,22 @@ export class WTRLabExtension implements ExtensionImpl<typeof WTRLabConfig> {
     cookies: Cookie[],
     _localStorage: Record<string, string>,
   ): Promise<void> {
-    // Store both Cloudflare clearance cookies and any logged-in session cookies for AI mode.
+    this.saveCookies(cookies);
+  }
+
+  // Keeps Cloudflare clearance and the WTR-LAB login. Cookies without an expiry would be
+  // forgotten when the app closes, so give those 30 days.
+  private saveCookies(cookies: Cookie[]): void {
+    const fallbackExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
     for (const cookie of cookies) {
-      if (cookie.value) {
-        this.cookieStorageInterceptor.setCookie(cookie);
+      if (cookie.value && /(^|\.)wtr-lab\.com$/i.test(cookie.domain)) {
+        this.cookieStorageInterceptor.setCookie({
+          ...cookie,
+          expires: cookie.expires ?? fallbackExpiry,
+        });
       }
     }
+    resetSession();
   }
 
   async getDiscoverSections(): Promise<DiscoverSection[]> {
@@ -106,6 +118,8 @@ export class WTRLabExtension implements ExtensionImpl<typeof WTRLabConfig> {
     if (!listing) {
       return { items: [], metadata: undefined };
     }
+
+    await requireSignIn();
 
     const page = metadata?.page ?? 1;
     const [, buffer] = await fetchListingPage(listing.path, page);
@@ -136,6 +150,7 @@ export class WTRLabExtension implements ExtensionImpl<typeof WTRLabConfig> {
   }
 
   async getMangaDetails(mangaId: string): Promise<SourceManga> {
+    await requireSignIn();
     const [, buffer] = await fetchNovelPage(mangaId);
     const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
     return parseMangaDetails($, mangaId);
@@ -168,6 +183,11 @@ export class WTRLabExtension implements ExtensionImpl<typeof WTRLabConfig> {
     const chapterUrl = getChapterUrl(mangaId, chapterNo);
 
     if (isRecord(metaJson) && (metaJson.requireTurnstile || metaJson.code === 1401)) {
+      // Guests only get AI for the first chapters; a captcha alone won't unlock the rest.
+      if (!(await isSignedIn())) {
+        if (getRequireSignInSetting()) throw signInError();
+        throw new Error("sign in to WTR-LAB in the extension settings to read this chapter.");
+      }
       throw new CloudflareError(
         { url: chapterUrl, method: "GET" },
         "WTR-LAB wants a captcha solved before loading more chapters.",
@@ -219,6 +239,8 @@ export class WTRLabExtension implements ExtensionImpl<typeof WTRLabConfig> {
     metadata: WTRLabMetadata | undefined,
     sortingOption?: SortingOption,
   ): Promise<PagedResults<SearchResultItem>> {
+    await requireSignIn();
+
     const page = metadata?.page ?? 1;
     const md = query.metadata ?? {};
 
@@ -252,7 +274,7 @@ export class WTRLabExtension implements ExtensionImpl<typeof WTRLabConfig> {
   }
 
   async getSettingsForm(): Promise<Form> {
-    return new WTRLabSettingsForm();
+    return new WTRLabSettingsForm((cookies) => this.saveCookies(cookies));
   }
 }
 
