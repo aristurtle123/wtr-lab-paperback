@@ -1,0 +1,45 @@
+name: Bundle and Deploy
+
+on:
+  push:
+    branches:
+      - "main"
+      - "[0-9]+.[0-9]+/*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bundle-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bundle-deploy:
+    name: Bundle and Deploy
+    runs-on: ubuntu-latest
+    concurrency:
+      group: gh-pages
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Checkout Branch
+        uses: actions/checkout@v6
+      - name: Setup Node.js Environment
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install Dependencies
+        run: npm install --no-audit --no-fund
+      - name: Type Check
+        run: npm run tsc
+      - name: Bundle Extensions
+        run: npm run bundle
+      - name: Deploy to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: bundles
+          destination_dir: ${{ github.ref_name == 'main' && '0.9/stable' || github.ref_name }}
+          user_name: "github-actions[bot]"
+          user_email: "github-actions[bot]@users.noreply.github.com"
