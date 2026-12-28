@@ -8,6 +8,7 @@ import {
   type FormSectionElement,
 } from "@paperback/types";
 
+import { clearSavedChapters, countSavedChapters } from "./chapterCache";
 import { PROVIDERS, type Provider } from "./models";
 import { translateParagraphs } from "./translate";
 
@@ -83,6 +84,21 @@ export class QuanbenSettingsForm extends Form {
         }),
         LabelRow("test-result", { title: "Result", subtitle: this.testResult }),
       ]),
+      Section(
+        {
+          id: "quanben-saved",
+          header: "Saved Chapters",
+          footer:
+            "The last 50 translated chapters are kept, so reopening one is free. Clear them to get new translations.",
+        },
+        [
+          LabelRow("saved-count", { title: "Saved", value: String(countSavedChapters()) }),
+          ButtonRow("clear-saved", {
+            title: "Clear Saved Chapters",
+            onSelect: Application.Selector(this as QuanbenSettingsForm, "handleClearSaved"),
+          }),
+        ],
+      ),
     ];
   }
 
@@ -100,12 +116,17 @@ export class QuanbenSettingsForm extends Form {
     saveApiKey("deepseek", value);
   }
 
+  async handleClearSaved(): Promise<void> {
+    clearSavedChapters();
+    this.reloadForm();
+  }
+
   async handleTest(): Promise<void> {
     this.testResult = "Testing...";
     this.reloadForm();
     try {
-      const out = await translateParagraphs(["你好，世界。"], false);
-      this.testResult = `Working: ${out.join(" ")}`;
+      const out = await translateParagraphs(["你好，世界。"], getProvider(), false);
+      this.testResult = `Working: ${out.paragraphs.join(" ")}`;
     } catch (error) {
       this.testResult = error instanceof Error ? error.message : String(error);
     }

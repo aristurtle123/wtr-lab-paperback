@@ -1,5 +1,6 @@
 import { askAI, TranslatorSetupError } from "./ai";
-import { getApiKey, getProvider } from "./settings";
+import type { Provider } from "./models";
+import { getApiKey } from "./settings";
 
 const GOOGLE_TL_BASE = "https://translate.googleapis.com/translate_a/single";
 
@@ -129,10 +130,12 @@ async function translateParagraphsGoogle(paragraphs: string[]): Promise<string[]
 /** Translates chapter text with the chosen translator, using Google as backup for AI. */
 export async function translateParagraphs(
   paragraphs: string[],
+  provider: Provider,
   allowBackup = true,
-): Promise<string[]> {
-  const provider = getProvider();
-  if (provider === "google") return translateParagraphsGoogle(paragraphs);
+): Promise<{ paragraphs: string[]; usedBackup: boolean }> {
+  if (provider === "google") {
+    return { paragraphs: await translateParagraphsGoogle(paragraphs), usedBackup: false };
+  }
 
   try {
     const text = await askAI(
@@ -141,14 +144,17 @@ export async function translateParagraphs(
       TEXT_INSTRUCTIONS,
       paragraphs.join("\n\n"),
     );
-    return text
-      .split(/\n+/)
-      .map((p) => p.trim())
-      .filter(Boolean);
+    return {
+      paragraphs: text
+        .split(/\n+/)
+        .map((p) => p.trim())
+        .filter(Boolean),
+      usedBackup: false,
+    };
   } catch (error) {
     if (!allowBackup || error instanceof TranslatorSetupError || isGooglePaused()) throw error;
     try {
-      return await translateParagraphsGoogle(paragraphs);
+      return { paragraphs: await translateParagraphsGoogle(paragraphs), usedBackup: true };
     } catch {
       throw error;
     }

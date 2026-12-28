@@ -19,7 +19,8 @@ import {
 } from "@paperback/types";
 import * as cheerio from "cheerio";
 
-import { DISCOVER_LISTINGS, DOMAIN, type NovelEntry, type QuanbenMetadata } from "./models";
+import { readSavedChapter, saveChapter, type TranslatedChapter } from "./chapterCache";
+import { DISCOVER_LISTINGS, DOMAIN, type NovelEntry, type Provider, type QuanbenMetadata } from "./models";
 import {
   buildChapterHtml,
   extractRawChapterParagraphs,
@@ -29,7 +30,7 @@ import {
 } from "./parsers";
 import type QuanbenConfig from "./pbconfig";
 import { buildSearchUrl, readSearchResponse } from "./search";
-import { QuanbenSettingsForm } from "./settings";
+import { getProvider, QuanbenSettingsForm } from "./settings";
 import {
   knownTitle,
   translateDescription,
@@ -83,6 +84,8 @@ export class Quanben5Extension implements ExtensionImpl<typeof QuanbenConfig> {
   cookieStorageInterceptor = new CookieStorageInterceptor({
     storage: "stateManager",
   });
+
+  private pendingChapters = new Map<string, Promise<TranslatedChapter>>();
 
   requestManager = new QuanbenInterceptor("quanben-main");
 
@@ -183,25 +186,47 @@ export class Quanben5Extension implements ExtensionImpl<typeof QuanbenConfig> {
   }
 
   async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
+    const provider = getProvider();
+    const id = `${provider}:${chapter.chapterId}`;
+
+    // Reopening a chapter mid-translation joins the request already running.
+    let pending = this.pendingChapters.get(id);
+    if (!pending) {
+      pending = this.loadChapter(chapter, provider).finally(() => {
+        this.pendingChapters.delete(id);
+      });
+      this.pendingChapters.set(id, pending);
+    }
+    const { title, paragraphs } = await pending;
+    return buildChapterHtml(chapter, title, paragraphs);
+  }
+
+  private async loadChapter(chapter: Chapter, provider: Provider): Promise<TranslatedChapter> {
+    const saved = readSavedChapter(chapter.chapterId, provider);
+    if (saved) return saved;
+
     const [slug = "", chId = ""] = chapter.chapterId.split("/");
     const [, buffer] = await Application.scheduleRequest({
       url: `${DOMAIN}/n/${slug}/${chId}.html`,
       method: "GET",
     });
     const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
-    const { title, paragraphs } = extractRawChapterParagraphs($);
+    const raw = extractRawChapterParagraphs($);
 
     // Reuse the chapter list's title; otherwise translate it with the text.
-    const heading = title || (chapter.title ?? "");
+    const heading = raw.title || (chapter.title ?? "");
     const known = knownTitle(heading, chapterTitlesKey(slug));
-    if (known !== undefined) {
-      return buildChapterHtml(chapter, known, await translateParagraphs(paragraphs));
+    const { paragraphs, usedBackup } = await translateParagraphs(
+      known === undefined ? [heading, ...raw.paragraphs] : raw.paragraphs,
+      provider,
+    );
+    const title = known ?? paragraphs.shift() ?? "";
+
+    // A backup translation isn't kept, so the chosen translator can try again.
+    if (paragraphs.length > 0 && !usedBackup) {
+      saveChapter(chapter.chapterId, provider, { title, paragraphs });
     }
-    const [translatedTitle = "", ...translatedParagraphs] = await translateParagraphs([
-      heading,
-      ...paragraphs,
-    ]);
-    return buildChapterHtml(chapter, translatedTitle, translatedParagraphs);
+    return { title, paragraphs };
   }
 
   async getSettingsForm(): Promise<Form> {
