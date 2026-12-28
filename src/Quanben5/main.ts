@@ -1,0 +1,196 @@
+import {
+  BasicRateLimiter,
+  CookieStorageInterceptor,
+  DiscoverSectionType,
+  PaperbackInterceptor,
+  type Chapter,
+  type ChapterDetails,
+  type Cookie,
+  type DiscoverSection,
+  type DiscoverSectionItem,
+  type ExtensionImpl,
+  type PagedResults,
+  type Request,
+  type Response,
+  type SearchQuery,
+  type SearchResultItem,
+  type SourceManga,
+} from "@paperback/types";
+import * as cheerio from "cheerio";
+
+import { DISCOVER_LISTINGS, DOMAIN, type QuanbenMetadata } from "./models";
+import {
+  buildChapterHtml,
+  extractRawChapterParagraphs,
+  parseChapters,
+  parseMangaDetails,
+  parseNovelList,
+} from "./parsers";
+import type QuanbenConfig from "./pbconfig";
+import { translateParagraphsGoogle, translateTextGoogle } from "./translate";
+
+class QuanbenInterceptor extends PaperbackInterceptor {
+  override async interceptRequest(request: Request): Promise<Request> {
+    if (request.url.startsWith(DOMAIN)) {
+      return {
+        ...request,
+        headers: {
+          referer: `${DOMAIN}/`,
+          "user-agent": await Application.getDefaultUserAgent(),
+          ...request.headers,
+        },
+      };
+    }
+    return request;
+  }
+
+  override async interceptResponse(
+    _request: Request,
+    _response: Response,
+    data: ArrayBuffer,
+  ): Promise<ArrayBuffer> {
+    return data;
+  }
+}
+
+export class Quanben5Extension implements ExtensionImpl<typeof QuanbenConfig> {
+  // Keep pacing gentle so neither quanben5 nor Google's free endpoint rate-limits you.
+  globalRateLimiter = new BasicRateLimiter("quanben-ratelimiter", {
+    numberOfRequests: 1,
+    bufferInterval: 1.0,
+    ignoreImages: true,
+  });
+
+  cookieStorageInterceptor = new CookieStorageInterceptor({
+    storage: "stateManager",
+  });
+
+  requestManager = new QuanbenInterceptor("quanben-main");
+
+  async initialise(): Promise<void> {
+    this.globalRateLimiter.registerInterceptor();
+    this.cookieStorageInterceptor.registerInterceptor();
+    this.requestManager.registerInterceptor();
+  }
+
+  async cloudflareBypassCompleted(
+    _request: Request,
+    cookies: Cookie[],
+    _localStorage: Record<string, string>,
+  ): Promise<void> {
+    for (const cookie of cookies) {
+      if (cookie.value) {
+        this.cookieStorageInterceptor.setCookie(cookie);
+      }
+    }
+  }
+
+  async getDiscoverSections(): Promise<DiscoverSection[]> {
+    return DISCOVER_LISTINGS.map((l) => ({
+      id: l.id,
+      title: l.title,
+      type: l.type,
+    }));
+  }
+
+  async getDiscoverSectionItems(
+    section: DiscoverSection,
+    _metadata: QuanbenMetadata | undefined,
+  ): Promise<PagedResults<DiscoverSectionItem>> {
+    const listing = DISCOVER_LISTINGS.find((l) => l.id === section.id);
+    if (!listing) return { items: [], metadata: undefined };
+
+    const [, buffer] = await Application.scheduleRequest({
+      url: `${DOMAIN}${listing.path}`,
+      method: "GET",
+    });
+    const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
+    const entries = parseNovelList($);
+
+    const items = entries.map((e): DiscoverSectionItem => {
+      const base = {
+        mangaId: e.mangaId,
+        title: e.title,
+        imageUrl: e.imageUrl,
+      };
+      return section.type === DiscoverSectionType.featured
+        ? { ...base, type: "featuredCarouselItem" }
+        : { ...base, type: "simpleCarouselItem" };
+    });
+
+    return { items, metadata: undefined };
+  }
+
+  getMangaShareUrl(mangaId: string): string {
+    return `${DOMAIN}/n/${mangaId}/`;
+  }
+
+  async getMangaDetails(mangaId: string): Promise<SourceManga> {
+    const [, buffer] = await Application.scheduleRequest({
+      url: `${DOMAIN}/n/${mangaId}/`,
+      method: "GET",
+    });
+    const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
+    return parseMangaDetails($, mangaId);
+  }
+
+  async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
+    const [, buffer] = await Application.scheduleRequest({
+      url: `${DOMAIN}/n/${sourceManga.mangaId}/xiaoshuo.html`,
+      method: "GET",
+    });
+    const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
+    return parseChapters($, sourceManga);
+  }
+
+  async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
+    const [slug = "", chId = ""] = chapter.chapterId.split("/");
+    const [, buffer] = await Application.scheduleRequest({
+      url: `${DOMAIN}/n/${slug}/${chId}.html`,
+      method: "GET",
+    });
+    const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
+    const { title, paragraphs } = extractRawChapterParagraphs($);
+
+    const translatedTitle = title
+      ? await translateTextGoogle(title, "zh-TW", "en")
+      : (chapter.title ?? "");
+    const translatedParagraphs = await translateParagraphsGoogle(
+      paragraphs,
+      "zh-TW",
+      "en",
+    );
+
+    return buildChapterHtml(chapter, translatedTitle, translatedParagraphs);
+  }
+
+  async supportsTagExclusion(): Promise<boolean> {
+    return false;
+  }
+
+  async getSearchResults(
+    query: SearchQuery<QuanbenMetadata>,
+    _metadata: QuanbenMetadata | undefined,
+  ): Promise<PagedResults<SearchResultItem>> {
+    const q = (query.title ?? "").trim();
+    if (!q) return { items: [], metadata: undefined };
+
+    const [, buffer] = await Application.scheduleRequest({
+      url: `${DOMAIN}/index.php?c=book&a=search&keywords=${encodeURIComponent(q)}`,
+      method: "GET",
+    });
+    const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
+    const entries = parseNovelList($);
+
+    return {
+      items: entries.map((e) => ({
+        mangaId: e.mangaId,
+        title: e.title,
+        imageUrl: e.imageUrl,
+      })),
+      metadata: undefined,
+    };
+  }
+}
+
+export const Quanben5 = new Quanben5Extension();
