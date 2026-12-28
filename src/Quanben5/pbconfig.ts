@@ -4,7 +4,7 @@ export default {
   name: "Quanben5 (Google TL)",
   description:
     "Pulls Chinese raw web novels from big5.quanben5.io and translates chapters to English with Google Translate, and optionally Gemini or DeepSeek for chapter text.",
-  version: "1.0.0-alpha.4",
+  version: "1.0.0-alpha.5",
   icon: "icon.png",
   language: "en",
   contentRating: ContentRating.EVERYONE,

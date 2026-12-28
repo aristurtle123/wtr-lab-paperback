@@ -28,6 +28,7 @@ import {
   parseNovelList,
 } from "./parsers";
 import type QuanbenConfig from "./pbconfig";
+import { buildSearchUrl, readSearchResponse } from "./search";
 import { QuanbenSettingsForm } from "./settings";
 import {
   knownTitle,
@@ -219,10 +220,11 @@ export class Quanben5Extension implements ExtensionImpl<typeof QuanbenConfig> {
     if (!q) return { items: [], metadata: undefined };
 
     const [, buffer] = await Application.scheduleRequest({
-      url: `${DOMAIN}/index.php?c=book&a=search&keywords=${encodeURIComponent(q)}`,
+      url: buildSearchUrl(q),
       method: "GET",
+      headers: { referer: `${DOMAIN}/search.html` },
     });
-    const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
+    const $ = cheerio.load(readSearchResponse(Application.arrayBufferToUTF8String(buffer)));
     const entries = await withEnglishTitles(parseNovelList($));
 
     return {
