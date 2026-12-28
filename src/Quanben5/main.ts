@@ -18,7 +18,7 @@ import {
 } from "@paperback/types";
 import * as cheerio from "cheerio";
 
-import { DISCOVER_LISTINGS, DOMAIN, type QuanbenMetadata } from "./models";
+import { DISCOVER_LISTINGS, DOMAIN, type NovelEntry, type QuanbenMetadata } from "./models";
 import {
   buildChapterHtml,
   extractRawChapterParagraphs,
@@ -27,7 +27,18 @@ import {
   parseNovelList,
 } from "./parsers";
 import type QuanbenConfig from "./pbconfig";
-import { translateParagraphsGoogle, translateTextGoogle } from "./translate";
+import { translateParagraphsGoogle, translateTitles } from "./translate";
+
+const NOVEL_TITLES_KEY = "quanben-novel-titles";
+const chapterTitlesKey = (mangaId: string) => `quanben-chapter-titles-${mangaId}`;
+
+async function withEnglishTitles(entries: NovelEntry[]): Promise<NovelEntry[]> {
+  const titles = await translateTitles(
+    entries.map((e) => e.title),
+    NOVEL_TITLES_KEY,
+  );
+  return entries.map((e, i) => ({ ...e, title: titles[i] ?? e.title }));
+}
 
 class QuanbenInterceptor extends PaperbackInterceptor {
   override async interceptRequest(request: Request): Promise<Request> {
@@ -105,7 +116,7 @@ export class Quanben5Extension implements ExtensionImpl<typeof QuanbenConfig> {
       method: "GET",
     });
     const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
-    const entries = parseNovelList($);
+    const entries = await withEnglishTitles(parseNovelList($));
 
     const items = entries.map((e): DiscoverSectionItem => {
       const base = {
@@ -131,7 +142,17 @@ export class Quanben5Extension implements ExtensionImpl<typeof QuanbenConfig> {
       method: "GET",
     });
     const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
-    return parseMangaDetails($, mangaId);
+    const manga = parseMangaDetails($, mangaId);
+    const original = manga.mangaInfo.primaryTitle;
+    const [title = original] = await translateTitles([original], NOVEL_TITLES_KEY);
+    return {
+      ...manga,
+      mangaInfo: {
+        ...manga.mangaInfo,
+        primaryTitle: title,
+        secondaryTitles: title === original ? [] : [original],
+      },
+    };
   }
 
   async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
@@ -140,7 +161,12 @@ export class Quanben5Extension implements ExtensionImpl<typeof QuanbenConfig> {
       method: "GET",
     });
     const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
-    return parseChapters($, sourceManga);
+    const chapters = parseChapters($, sourceManga);
+    const titles = await translateTitles(
+      chapters.map((c) => c.title ?? ""),
+      chapterTitlesKey(sourceManga.mangaId),
+    );
+    return chapters.map((c, i) => ({ ...c, title: titles[i] ?? c.title }));
   }
 
   async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
@@ -152,9 +178,10 @@ export class Quanben5Extension implements ExtensionImpl<typeof QuanbenConfig> {
     const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
     const { title, paragraphs } = extractRawChapterParagraphs($);
 
-    const translatedTitle = title
-      ? await translateTextGoogle(title, "zh-TW", "en")
-      : (chapter.title ?? "");
+    const [translatedTitle = ""] = await translateTitles(
+      [title || (chapter.title ?? "")],
+      chapterTitlesKey(slug),
+    );
     const translatedParagraphs = await translateParagraphsGoogle(
       paragraphs,
       "zh-TW",
@@ -180,7 +207,7 @@ export class Quanben5Extension implements ExtensionImpl<typeof QuanbenConfig> {
       method: "GET",
     });
     const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
-    const entries = parseNovelList($);
+    const entries = await withEnglishTitles(parseNovelList($));
 
     return {
       items: entries.map((e) => ({
