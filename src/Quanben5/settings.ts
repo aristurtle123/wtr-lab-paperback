@@ -39,11 +39,11 @@ export class QuanbenSettingsForm extends Form {
           id: "quanben-translator",
           header: "Translator",
           footer:
-            "Google Translate needs no key but may block you for a while. Gemini has a free key from aistudio.google.com. DeepSeek is paid: platform.deepseek.com. Keys are stored securely on this device.",
+            "Titles and descriptions always use Google Translate. This choice is for chapter text. Gemini has a free key from aistudio.google.com. DeepSeek is paid: platform.deepseek.com. Keys are stored securely on this device.",
         },
         [
           SelectRow("provider", {
-            title: "Translate With",
+            title: "Translate Chapters With",
             layout: "list",
             value: [provider],
             minItemCount: 1,
@@ -78,7 +78,7 @@ export class QuanbenSettingsForm extends Form {
       ),
       Section({ id: "quanben-test", header: "Test" }, [
         ButtonRow("test", {
-          title: "Test Translator",
+          title: "Test Chapter Translator",
           onSelect: Application.Selector(this as QuanbenSettingsForm, "handleTest"),
         }),
         LabelRow("test-result", { title: "Result", subtitle: this.testResult }),

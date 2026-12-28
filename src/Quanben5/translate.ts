@@ -1,4 +1,4 @@
-import { askAI, TranslatorSetupError, type AIProvider } from "./ai";
+import { askAI, TranslatorSetupError } from "./ai";
 import { getApiKey, getProvider } from "./settings";
 
 const GOOGLE_TL_BASE = "https://translate.googleapis.com/translate_a/single";
@@ -43,9 +43,6 @@ const NOVEL_INSTRUCTIONS =
 const TEXT_INSTRUCTIONS =
   NOVEL_INSTRUCTIONS +
   "Translate everything, keep the paragraph breaks, and reply with only the translation as plain text.";
-const TITLE_INSTRUCTIONS =
-  NOVEL_INSTRUCTIONS +
-  "Each line is a numbered title. Reply with one line per title in the form `number. translation` and nothing else.";
 
 async function translateTextGoogle(
   text: string,
@@ -129,7 +126,7 @@ async function translateParagraphsGoogle(paragraphs: string[]): Promise<string[]
     .filter(Boolean);
 }
 
-/** Translates text with the chosen translator, using Google as backup for AI. */
+/** Translates chapter text with the chosen translator, using Google as backup for AI. */
 export async function translateParagraphs(
   paragraphs: string[],
   allowBackup = true,
@@ -158,38 +155,21 @@ export async function translateParagraphs(
   }
 }
 
-/** Translates a description once and remembers it; keeps the Chinese if refused. */
+/** Translates a description once with Google; keeps the Chinese if refused. */
 export async function translateDescription(text: string, cacheKey: string): Promise<string> {
   if (!HAN.test(text)) return text;
   const stored = Application.getState(cacheKey) as { source?: string; text?: string } | undefined;
   if (stored?.source === text && stored.text) return stored.text;
-  if (getProvider() === "google" && isGooglePaused()) return text;
+  if (isGooglePaused()) return text;
 
   try {
-    const translated = (await translateParagraphs(text.split(/\n+/))).join("\n\n");
+    const translated = (await translateParagraphsGoogle(text.split(/\n+/))).join("\n\n");
     Application.setState({ source: text, text: translated }, cacheKey);
     return translated;
   } catch (error) {
     console.log(`[Quanben5] description not translated: ${String(error)}`);
     return text;
   }
-}
-
-/** Numbered lines let every title find its place even if the AI skips one. */
-async function translateTitlesAI(provider: AIProvider, titles: string[]): Promise<string[]> {
-  const reply = await askAI(
-    provider,
-    getApiKey(provider),
-    TITLE_INSTRUCTIONS,
-    titles.map((t, i) => `${i + 1}. ${t}`).join("\n"),
-  );
-  const out = titles.map(() => "");
-  for (const line of reply.split("\n")) {
-    const match = line.match(/^\s*(\d+)\.\s*(.+)$/);
-    const index = Number(match?.[1]) - 1;
-    if (match?.[2] && index >= 0 && index < out.length) out[index] = match[2].trim();
-  }
-  return out;
 }
 
 /**
@@ -229,16 +209,15 @@ function readTitleCache(cacheKey: string): Record<string, string> {
 }
 
 /**
- * Translates titles in batches and remembers the results under `cacheKey`.
- * If the translator refuses, the remaining titles stay in Chinese so lists still load.
+ * Translates titles in batches with Google (fast) and remembers the results under `cacheKey`.
+ * If Google refuses, the remaining titles stay in Chinese so lists still load.
  */
 export async function translateTitles(titles: string[], cacheKey: string): Promise<string[]> {
   const clean = titles.map((t) => t.replace(/\s+/g, " ").trim());
   const known = new Map(Object.entries(readTitleCache(cacheKey)));
   const missing = [...new Set(clean)].filter((t) => HAN.test(t) && !known.has(t));
 
-  const provider = getProvider();
-  if (provider === "google" && isGooglePaused()) return clean.map((t) => known.get(t) ?? t);
+  if (isGooglePaused()) return clean.map((t) => known.get(t) ?? t);
 
   const batches: string[][] = [];
   let size = 0;
@@ -255,10 +234,7 @@ export async function translateTitles(titles: string[], cacheKey: string): Promi
 
   for (const batch of batches) {
     try {
-      const translated =
-        provider === "google"
-          ? await translateLines(batch)
-          : await translateTitlesAI(provider, batch);
+      const translated = await translateLines(batch);
       const fresh: Record<string, string> = {};
       batch.forEach((title, i) => {
         const result = translated[i];
