@@ -3,8 +3,8 @@ import { ContentRating, SourceIntents, type ExtensionInfo } from "@paperback/typ
 export default {
   name: "Quanben5 (Google TL)",
   description:
-    "Pulls Chinese raw web novels from big5.quanben5.io and translates chapters to English via free Google Translate.",
-  version: "1.0.0-alpha.2",
+    "Pulls Chinese raw web novels from big5.quanben5.io and translates chapters to English with Google Translate, Gemini or DeepSeek.",
+  version: "1.0.0-alpha.3",
   icon: "icon.png",
   language: "en",
   contentRating: ContentRating.EVERYONE,
@@ -13,6 +13,7 @@ export default {
     SourceIntents.CLOUDFLARE_BYPASS_PROVIDING,
     SourceIntents.DISCOVER_SECTION_PROVIDING,
     SourceIntents.SEARCH_RESULT_PROVIDING,
+    SourceIntents.SETTINGS_FORM_PROVIDING,
   ],
   badges: [],
   developers: [

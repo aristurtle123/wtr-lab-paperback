@@ -23,3 +23,11 @@ export interface NovelEntry {
   imageUrl: string;
   subtitle?: string;
 }
+
+export type Provider = "google" | "gemini" | "deepseek";
+
+export const PROVIDERS: { id: Provider; title: string }[] = [
+  { id: "google", title: "Google Translate (no key)" },
+  { id: "gemini", title: "Gemini (free key)" },
+  { id: "deepseek", title: "DeepSeek (paid key)" },
+];

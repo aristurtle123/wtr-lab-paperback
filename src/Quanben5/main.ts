@@ -9,6 +9,7 @@ import {
   type DiscoverSection,
   type DiscoverSectionItem,
   type ExtensionImpl,
+  type Form,
   type PagedResults,
   type Request,
   type Response,
@@ -27,7 +28,13 @@ import {
   parseNovelList,
 } from "./parsers";
 import type QuanbenConfig from "./pbconfig";
-import { translateParagraphsGoogle, translateTitles } from "./translate";
+import { QuanbenSettingsForm } from "./settings";
+import {
+  knownTitle,
+  translateDescription,
+  translateParagraphs,
+  translateTitles,
+} from "./translate";
 
 const NOVEL_TITLES_KEY = "quanben-novel-titles";
 const chapterTitlesKey = (mangaId: string) => `quanben-chapter-titles-${mangaId}`;
@@ -145,11 +152,16 @@ export class Quanben5Extension implements ExtensionImpl<typeof QuanbenConfig> {
     const manga = parseMangaDetails($, mangaId);
     const original = manga.mangaInfo.primaryTitle;
     const [title = original] = await translateTitles([original], NOVEL_TITLES_KEY);
+    const synopsis = await translateDescription(
+      manga.mangaInfo.synopsis,
+      `quanben-description-${mangaId}`,
+    );
     return {
       ...manga,
       mangaInfo: {
         ...manga.mangaInfo,
         primaryTitle: title,
+        synopsis,
         secondaryTitles: title === original ? [] : [original],
       },
     };
@@ -178,17 +190,21 @@ export class Quanben5Extension implements ExtensionImpl<typeof QuanbenConfig> {
     const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
     const { title, paragraphs } = extractRawChapterParagraphs($);
 
-    const [translatedTitle = ""] = await translateTitles(
-      [title || (chapter.title ?? "")],
-      chapterTitlesKey(slug),
-    );
-    const translatedParagraphs = await translateParagraphsGoogle(
-      paragraphs,
-      "zh-TW",
-      "en",
-    );
-
+    // Reuse the chapter list's title; otherwise translate it with the text.
+    const heading = title || (chapter.title ?? "");
+    const known = knownTitle(heading, chapterTitlesKey(slug));
+    if (known !== undefined) {
+      return buildChapterHtml(chapter, known, await translateParagraphs(paragraphs));
+    }
+    const [translatedTitle = "", ...translatedParagraphs] = await translateParagraphs([
+      heading,
+      ...paragraphs,
+    ]);
     return buildChapterHtml(chapter, translatedTitle, translatedParagraphs);
+  }
+
+  async getSettingsForm(): Promise<Form> {
+    return new QuanbenSettingsForm();
   }
 
   async supportsTagExclusion(): Promise<boolean> {
